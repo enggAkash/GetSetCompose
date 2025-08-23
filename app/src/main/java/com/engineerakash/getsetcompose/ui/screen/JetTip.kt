@@ -1,9 +1,8 @@
-package com.engineerakash.getsetcompose
+package com.engineerakash.getsetcompose.ui.screen
 
 import android.util.Log
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,38 +14,37 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CardElevation
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.engineerakash.getsetcompose.R
+import com.engineerakash.getsetcompose.util.NumberUtil.uptoFixDecimalIfDecimalValueIsZero
+import kotlin.math.roundToInt
 
 private const val TAG = "JetTip"
 
@@ -56,6 +54,8 @@ fun TipScreen() {
     var totalAmountPerPerson by rememberSaveable { mutableDoubleStateOf(0.0) }
     var enteredBillAmount by rememberSaveable { mutableStateOf("") }
     var splitBetweenPeople by rememberSaveable { mutableIntStateOf(1) }
+    var tipAmount by rememberSaveable { mutableDoubleStateOf(0.0) }
+    var tipPercentage by rememberSaveable { mutableFloatStateOf(0f) }
 
     Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
 
@@ -87,10 +87,15 @@ fun TipScreen() {
                     //Enter Bill Amount
                     BillAmountTextField(enteredBillAmount) { newBillAmount ->
                         enteredBillAmount = newBillAmount
-                        totalAmountPerPerson =
-                            calculateTotalAmountPerPerson(
-                                enteredBillAmount.toDoubleOrNull() ?: 0.0, splitBetweenPeople
-                            )
+
+                        computeAmount(
+                            enteredBillAmount,
+                            splitBetweenPeople,
+                            tipPercentage
+                        ) { newTipAmount, newTotalAmountPerPerson ->
+                            tipAmount = newTipAmount
+                            totalAmountPerPerson = newTotalAmountPerPerson
+                        }
                     }
 
                     Spacer(modifier = Modifier.padding(vertical = 10.dp))
@@ -98,16 +103,82 @@ fun TipScreen() {
                     //Split Between People
                     SplitBetweenPeople(splitBetweenPeople) { newSplitBetweenPeople ->
                         splitBetweenPeople = newSplitBetweenPeople
-                        totalAmountPerPerson =
-                            calculateTotalAmountPerPerson(
-                                enteredBillAmount.toDoubleOrNull() ?: 0.0, splitBetweenPeople
-                            )
+
+                        computeAmount(
+                            enteredBillAmount,
+                            splitBetweenPeople,
+                            tipPercentage
+                        ) { newTipAmount, newTotalAmountPerPerson ->
+                            tipAmount = newTipAmount
+                            totalAmountPerPerson = newTotalAmountPerPerson
+                        }
                     }
 
+                    Spacer(modifier = Modifier.padding(vertical = 5.dp))
+
+                    // Show Tip Amount
+                    ShowTipAmount(tipAmount)
+
+                    Spacer(modifier = Modifier.padding(vertical = 7.dp))
+
+                    // Tip Percentage
+                    TipPercentage(
+                        tipPercentage,
+                        onTipSliderPositionChanged = {
+                            tipPercentage = (it * 100).roundToInt().toFloat()
+
+                            computeAmount(
+                                enteredBillAmount,
+                                splitBetweenPeople,
+                                tipPercentage
+                            ) { newTipAmount, newTotalAmountPerPerson ->
+                                tipAmount = newTipAmount
+                                totalAmountPerPerson = newTotalAmountPerPerson
+                            }
+                        })
                 }
 
             }
         }
+    }
+}
+
+@Composable
+private fun TipPercentage(
+    tipPercentage: Float,
+    onTipSliderPositionChanged: (Float) -> Unit
+) {
+    Column {
+        Text(
+            text = "${tipPercentage.roundToInt()} %",
+            fontSize = 18.sp,
+            modifier = Modifier.fillMaxWidth(),
+            textAlign = TextAlign.Center
+        )
+
+        Spacer(modifier = Modifier.padding(vertical = 2.dp))
+
+        // Tip Slider
+        Slider(
+            value = tipPercentage,
+            onValueChange = {
+                onTipSliderPositionChanged(it)
+            }
+        )
+    }
+}
+
+@Composable
+private fun ShowTipAmount(tipAmount: Double) {
+    Row {
+        Text(text = "Tip", fontSize = 17.sp)
+
+        Text(
+            text = "₹ ${if (tipAmount > 0) tipAmount.uptoFixDecimalIfDecimalValueIsZero() else 0}",
+            fontSize = 18.sp,
+            modifier = Modifier.fillMaxWidth(),
+            textAlign = TextAlign.Center
+        )
     }
 }
 
@@ -222,19 +293,35 @@ private fun TotalAmountPerPersonCard(amount: Double) {
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(text = "Total Per Person", fontSize = 20.sp, fontWeight = FontWeight.W500)
-            Text(text = "₹ $amount", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Text(
+                text = "₹ ${if (amount > 0) amount.uptoFixDecimalIfDecimalValueIsZero() else 0}",
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold
+            )
         }
     }
 }
 
-fun calculateTotalAmountPerPerson(
-    enteredBillAmount: Double,
-    splitBetWeen: Int = 1,
-    tipAmount: Double = 0.0
-): Double {
+/**
+ * @param computedAmount - will return Tip Amount and Total Amount per person respectively.
+ */
+fun computeAmount(
+    enteredBillAmount: String,
+    splitBetweenPeople: Int = 1,
+    tipPercentage: Float = 0f,
+    computedAmount: (newTipAmount: Double, newTotalAmountPerPerson: Double) -> Unit
+) {
     Log.d(
         TAG,
-        "calculateTotalAmountPerPerson: enteredBillAmount: $enteredBillAmount, splitBetween: $splitBetWeen, tipAmount: $tipAmount"
+        "computeAmount-> enteredBillAmount: $enteredBillAmount, splitBetweenPeople: $splitBetweenPeople, tipPercentage: $tipPercentage"
     )
-    return (enteredBillAmount + tipAmount) / splitBetWeen
+    val enteredBillAmount1 = enteredBillAmount.toDoubleOrNull() ?: 0.0
+    val tipPercentage1 = tipPercentage.roundToInt()
+
+    val tipAmount = if (tipPercentage1 > 0) (enteredBillAmount1 * (tipPercentage1 / 100f)) else 0.0
+    val totalAmountPerPerson = (enteredBillAmount1 + tipAmount) / splitBetweenPeople
+
+    Log.d(TAG, "computeAmount-> tipAmount: $tipAmount, totalAmountPerPerson: $totalAmountPerPerson")
+
+    computedAmount(tipAmount, totalAmountPerPerson)
 }
